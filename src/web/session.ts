@@ -184,9 +184,16 @@ export async function waitForWaConnection(sock: ReturnType<typeof makeWASocket>)
 }
 
 export function getStatusCode(err: unknown) {
+  const nestedError = (err as { error?: unknown })?.error;
+  const lastDisconnectError = (err as { lastDisconnect?: { error?: unknown } })?.lastDisconnect
+    ?.error;
   return (
     (err as { output?: { statusCode?: number } })?.output?.statusCode ??
-    (err as { status?: number })?.status
+    (err as { status?: number })?.status ??
+    (nestedError as { output?: { statusCode?: number } })?.output?.statusCode ??
+    (nestedError as { status?: number })?.status ??
+    (lastDisconnectError as { output?: { statusCode?: number } })?.output?.statusCode ??
+    (lastDisconnectError as { status?: number })?.status
   );
 }
 
