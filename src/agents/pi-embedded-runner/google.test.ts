@@ -1,9 +1,9 @@
 import type { AgentTool } from "@mariozechner/pi-agent-core";
 import { describe, expect, it } from "vitest";
-import { sanitizeToolsForGoogle } from "./google.js";
+import { findUnsupportedSchemaKeywords, sanitizeToolsForGoogle } from "./google.js";
 
 describe("sanitizeToolsForGoogle", () => {
-  const createTool = (parameters: Record<string, unknown>) =>
+  const createTool = (parameters?: unknown) =>
     ({
       name: "test",
       description: "test",
@@ -60,5 +60,46 @@ describe("sanitizeToolsForGoogle", () => {
 
     expect(sanitized).toEqual([tool]);
     expect(sanitized[0]).toBe(tool);
+  });
+
+  it("normalizes missing parameters for google-vertex", () => {
+    const tool = createTool(undefined);
+    const [sanitized] = sanitizeToolsForGoogle({
+      tools: [tool],
+      provider: "google-vertex",
+    });
+    expect(sanitized.parameters).toEqual({
+      type: "object",
+      properties: {},
+    });
+  });
+
+  it("handles malformed properties for google-gemini-cli", () => {
+    const tool = createTool({
+      type: "object",
+      properties: null,
+    });
+    const [sanitized] = sanitizeToolsForGoogle({
+      tools: [tool],
+      provider: "google-gemini-cli",
+    });
+    expect(sanitized.parameters).toEqual({
+      type: "object",
+      properties: {},
+    });
+  });
+});
+
+describe("findUnsupportedSchemaKeywords", () => {
+  it("does not throw when properties is null", () => {
+    expect(() =>
+      findUnsupportedSchemaKeywords(
+        {
+          type: "object",
+          properties: null,
+        },
+        "root",
+      ),
+    ).not.toThrow();
   });
 });

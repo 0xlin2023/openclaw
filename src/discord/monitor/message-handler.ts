@@ -5,6 +5,7 @@ import {
 } from "../../channels/inbound-debounce-policy.js";
 import { resolveOpenProviderRuntimeGroupPolicy } from "../../config/runtime-group-policy.js";
 import { danger } from "../../globals.js";
+import { createDedupeCache } from "../../infra/dedupe.js";
 import { buildDiscordInboundJob } from "./inbound-job.js";
 import { createDiscordInboundWorker } from "./inbound-worker.js";
 import type { DiscordMessageEvent, DiscordMessageHandler } from "./listeners.js";
@@ -30,6 +31,9 @@ export type DiscordMessageHandlerWithLifecycle = DiscordMessageHandler & {
   deactivate: () => void;
 };
 
+const RECENT_DISCORD_INBOUND_TTL_MS = 20 * 60_000;
+const RECENT_DISCORD_INBOUND_MAX = 5000;
+
 export function createDiscordMessageHandler(
   params: DiscordMessageHandlerParams,
 ): DiscordMessageHandlerWithLifecycle {
@@ -47,6 +51,10 @@ export function createDiscordMessageHandler(
     setStatus: params.setStatus,
     abortSignal: params.abortSignal,
     runTimeoutMs: params.workerRunTimeoutMs,
+  });
+  const recentInboundMessages = createDedupeCache({
+    ttlMs: RECENT_DISCORD_INBOUND_TTL_MS,
+    maxSize: RECENT_DISCORD_INBOUND_MAX,
   });
 
   const { debouncer } = createChannelInboundDebouncer<{
@@ -172,6 +180,13 @@ export function createDiscordMessageHandler(
       const msgAuthorId = data.message?.author?.id ?? data.author?.id;
       if (params.botUserId && msgAuthorId === params.botUserId) {
         return;
+      }
+      const messageId = data.message?.id?.trim();
+      if (messageId) {
+        const dedupeKey = `discord:${params.accountId}:${messageId}`;
+        if (recentInboundMessages.check(dedupeKey)) {
+          return;
+        }
       }
 
       await debouncer.enqueue({ data, client, abortSignal: options?.abortSignal });

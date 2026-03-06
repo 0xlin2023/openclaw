@@ -212,7 +212,10 @@ export function findUnsupportedSchemaKeywords(schema: unknown, path: string): st
   const record = schema as Record<string, unknown>;
   const violations: string[] = [];
   const properties =
-    record.properties && typeof record.properties === "object" && !Array.isArray(record.properties)
+    record.properties !== null &&
+    record.properties &&
+    typeof record.properties === "object" &&
+    !Array.isArray(record.properties)
       ? (record.properties as Record<string, unknown>)
       : undefined;
   if (properties) {
@@ -234,6 +237,22 @@ export function findUnsupportedSchemaKeywords(schema: unknown, path: string): st
   return violations;
 }
 
+function isGoogleToolSchemaProvider(provider: string): boolean {
+  return provider === "google-gemini-cli" || provider === "google-vertex";
+}
+
+function normalizeToolParametersForGoogle(
+  parameters: unknown,
+): Record<string, unknown> | undefined {
+  if (!parameters || typeof parameters !== "object" || Array.isArray(parameters)) {
+    return {
+      type: "object",
+      properties: {},
+    };
+  }
+  return parameters as Record<string, unknown>;
+}
+
 export function sanitizeToolsForGoogle<
   TSchemaType extends TSchema = TSchema,
   TResult = unknown,
@@ -241,22 +260,25 @@ export function sanitizeToolsForGoogle<
   tools: AgentTool<TSchemaType, TResult>[];
   provider: string;
 }): AgentTool<TSchemaType, TResult>[] {
-  // Cloud Code Assist uses the OpenAPI 3.03 `parameters` field for both Gemini
-  // AND Claude models.  This field does not support JSON Schema keywords such as
-  // patternProperties, additionalProperties, $ref, etc.  We must clean schemas
-  // for every provider that routes through this path.
-  if (params.provider !== "google-gemini-cli") {
+  // Google SDK paths can throw when tool schemas are null/undefined. Normalize
+  // malformed or missing schemas into an explicit empty object schema.
+  if (!isGoogleToolSchemaProvider(params.provider)) {
     return params.tools;
   }
   return params.tools.map((tool) => {
-    if (!tool.parameters || typeof tool.parameters !== "object") {
+    const normalizedParameters = normalizeToolParametersForGoogle(tool.parameters);
+    if (!normalizedParameters) {
       return tool;
     }
+    // Cloud Code Assist uses OpenAPI 3.03 `parameters` and rejects a subset of
+    // JSON Schema keywords, so only that provider needs keyword-stripping.
+    const cleanedParameters =
+      params.provider === "google-gemini-cli"
+        ? cleanToolSchemaForGemini(normalizedParameters)
+        : normalizedParameters;
     return {
       ...tool,
-      parameters: cleanToolSchemaForGemini(
-        tool.parameters as Record<string, unknown>,
-      ) as TSchemaType,
+      parameters: cleanedParameters as TSchemaType,
     };
   });
 }
