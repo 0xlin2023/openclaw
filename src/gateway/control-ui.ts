@@ -165,16 +165,17 @@ export function handleControlUiAvatarRequest(
   const url = new URL(urlRaw, "http://localhost");
   const basePath = normalizeControlUiBasePath(opts.basePath);
   const pathname = url.pathname;
-  const pathWithBase = basePath
-    ? `${basePath}${CONTROL_UI_AVATAR_PREFIX}/`
-    : `${CONTROL_UI_AVATAR_PREFIX}/`;
-  if (!pathname.startsWith(pathWithBase)) {
+  const avatarPrefixes = basePath
+    ? [`${basePath}${CONTROL_UI_AVATAR_PREFIX}/`, `${CONTROL_UI_AVATAR_PREFIX}/`]
+    : [`${CONTROL_UI_AVATAR_PREFIX}/`];
+  const matchedPrefix = avatarPrefixes.find((prefix) => pathname.startsWith(prefix));
+  if (!matchedPrefix) {
     return false;
   }
 
   applyControlUiSecurityHeaders(res);
 
-  const agentIdParts = pathname.slice(pathWithBase.length).split("/").filter(Boolean);
+  const agentIdParts = pathname.slice(matchedPrefix.length).split("/").filter(Boolean);
   const agentId = agentIdParts[0] ?? "";
   if (agentIdParts.length !== 1 || !agentId || !isValidAgentId(agentId)) {
     respondControlUiNotFound(res);
